@@ -1,0 +1,1564 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>סימולטור אוסקי אינטראקטיבי - פיק ליין גריאטרי</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- FontAwesome for medical icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Rubik:ital,wght@0,300..900;1,300..900&display=swap" rel="stylesheet">
+    <!-- Tone.js for audio feedback -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    
+    <style>
+        body {
+            font-family: 'Rubik', 'Inter', sans-serif;
+            background-color: #f0f4f8;
+        }
+        .gradient-bg {
+            background: linear-gradient(135deg, #1e3a8a 0%, #0d9488 100%);
+        }
+        .card-shadow {
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.05), 0 8px 10px -6px rgba(0, 0, 0, 0.05);
+        }
+        .pulse-soft {
+            animation: pulse-animation 2s infinite;
+        }
+        @keyframes pulse-animation {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.02); }
+            100% { transform: scale(1); }
+        }
+        /* Custom scrollbar */
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 3px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col text-slate-800">
+
+    <script>
+        // Simple Audio Engine using Tone.js to provide gamified sounds
+        let synth;
+        let isMuted = false;
+
+        function initAudio() {
+            if (!synth) {
+                synth = new Tone.Synth().toDestination();
+                synth.volume.value = -12; // Moderate volume
+            }
+        }
+
+        function playSound(type) {
+            if (isMuted) return;
+            initAudio();
+            try {
+                if (Tone.context.state !== 'running') {
+                    Tone.start();
+                }
+                if (type === 'correct') {
+                    synth.triggerAttackRelease("E5", "8n");
+                    setTimeout(() => synth.triggerAttackRelease("G5", "8n"), 120);
+                } else if (type === 'wrong') {
+                    synth.triggerAttackRelease("B3", "4n");
+                } else if (type === 'click') {
+                    synth.triggerAttackRelease("C4", "16n");
+                } else if (type === 'victory') {
+                    const notes = ["C4", "E4", "G4", "C5"];
+                    notes.forEach((note, index) => {
+                        setTimeout(() => synth.triggerAttackRelease(note, "8n"), index * 150);
+                    });
+                }
+            } catch (e) {
+                console.log("Audio play deferred or failed", e);
+            }
+        }
+
+        function toggleMute() {
+            isMuted = !isMuted;
+            const icon = document.getElementById('mute-icon');
+            if (isMuted) {
+                icon.className = 'fas fa-volume-mute';
+            } else {
+                icon.className = 'fas fa-volume-up';
+            }
+        }
+
+        // Custom Modal Alert System (Safe replacement for window.alert)
+        function showCustomAlert(title, message, callback) {
+            const modal = document.getElementById('custom-alert-modal');
+            const mTitle = document.getElementById('custom-alert-title');
+            const mMessage = document.getElementById('custom-alert-message');
+            const mBtn = document.getElementById('custom-alert-btn');
+
+            mTitle.innerText = title;
+            mMessage.innerText = message;
+            
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+
+            mBtn.onclick = function() {
+                modal.classList.add('hidden');
+                modal.classList.remove('flex');
+                if (callback) callback();
+            }
+        }
+    </script>
+
+    <!-- Custom Alert Modal Overlay -->
+    <div id="custom-alert-modal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[9999] hidden items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-md w-full p-6 card-shadow border border-slate-100 animate-bounce-short">
+            <div class="flex items-center gap-3 mb-4 text-amber-600">
+                <div class="bg-amber-50 p-2 rounded-xl">
+                    <i class="fas fa-exclamation-triangle text-2xl"></i>
+                </div>
+                <h3 id="custom-alert-title" class="text-lg font-bold text-slate-900">הודעת מערכת</h3>
+            </div>
+            <p id="custom-alert-message" class="text-sm text-slate-600 mb-6 leading-relaxed"></p>
+            <button id="custom-alert-btn" class="w-full bg-teal-600 hover:bg-teal-700 text-white font-bold py-2.5 rounded-xl transition-all shadow-md shadow-teal-600/10">
+                המשך
+            </button>
+        </div>
+    </div>
+
+    <!-- Header/Navigation Bar -->
+    <header class="gradient-bg text-white py-4 px-6 shadow-md sticky top-0 z-50">
+        <div class="max-w-7xl mx-auto flex flex-col md:flex-row justify-between items-center gap-4">
+            <div class="flex items-center gap-3">
+                <div class="bg-teal-500 p-2.5 rounded-xl shadow-inner flex items-center justify-center">
+                    <i class="fas fa-stethoscope text-2xl text-white"></i>
+                </div>
+                <div>
+                    <h1 class="text-xl md:text-2xl font-bold tracking-tight">סימולטור אוסקי (OSCE) אינטראקטיבי</h1>
+                    <p class="text-xs text-teal-100 font-medium">הדרכה וטיפול בפיק-ליין (PICC Line) בגריאטריה | דינה ברוש</p>
+                </div>
+            </div>
+            
+            <div class="flex flex-wrap items-center gap-3 md:gap-5">
+                <!-- Sound Toggle -->
+                <button onclick="toggleMute()" class="bg-white/10 hover:bg-white/20 p-2 rounded-lg transition-all" title="השתק/הפעל קול">
+                    <i id="mute-icon" class="fas fa-volume-up"></i>
+                </button>
+
+                <!-- Timer -->
+                <div class="bg-black/30 px-3.5 py-1.5 rounded-lg flex items-center gap-2 font-mono text-sm border border-white/10">
+                    <i class="far fa-clock text-teal-300"></i>
+                    <span>זמן שנותר:</span>
+                    <span id="timer-display" class="font-bold text-teal-300">15:00</span>
+                </div>
+
+                <!-- Scores -->
+                <div class="flex items-center gap-2">
+                    <span class="text-sm text-teal-100">ניקוד:</span>
+                    <span id="score-display" class="bg-teal-400/20 text-teal-300 px-3 py-1 rounded-lg font-bold border border-teal-500/30">0</span>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Game Frame -->
+    <main class="flex-grow max-w-7xl w-full mx-auto p-4 md:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+        <!-- Left Panel: Live Dashboard & Patient Status (Cols 4) -->
+        <section class="lg:col-span-4 flex flex-col gap-6">
+            
+            <!-- Patient Profile Card -->
+            <div class="bg-white rounded-2xl p-5 card-shadow border border-slate-100">
+                <h3 class="text-lg font-bold text-slate-800 border-b border-slate-100 pb-3 mb-4 flex items-center gap-2">
+                    <i class="fas fa-user-injured text-teal-600"></i>
+                    פרופיל מטופלת
+                </h3>
+                <div class="flex items-center gap-4 mb-4">
+                    <div class="w-14 h-14 bg-teal-50 rounded-full flex items-center justify-center border-2 border-teal-200">
+                        <span class="text-xl font-extrabold text-teal-700">דב</span>
+                    </div>
+                    <div>
+                        <h4 class="font-bold text-slate-800 text-lg">דינה ברוש</h4>
+                        <p class="text-sm text-slate-500">בת 74, נשואה + 3</p>
+                    </div>
+                </div>
+                <div class="space-y-2.5 text-sm text-slate-600">
+                    <div class="flex justify-between py-1 border-b border-slate-50">
+                        <span class="font-medium text-slate-500">סיבת אשפוז:</span>
+                        <span class="text-slate-800 text-left font-medium">זיהום בגב לאחר ניתוח</span>
+                    </div>
+                    <div class="flex justify-between py-1 border-b border-slate-50">
+                        <span class="font-medium text-slate-500">מכשור נוכחי:</span>
+                        <span class="text-teal-600 font-semibold text-left">PICC Line (זרוע ימין)</span>
+                    </div>
+                    <div class="flex justify-between py-1 border-b border-slate-50">
+                        <span class="font-medium text-slate-500">טיפול מתוכנן:</span>
+                        <span class="text-slate-800 text-left">VANCOAVENIR 1G IV</span>
+                    </div>
+                    <div class="flex justify-between py-1">
+                        <span class="font-medium text-slate-500">מצב רוח / נפשי:</span>
+                        <span id="mental-state" class="text-amber-600 font-medium text-left">חרדה וחשש מהצנתר</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Game Live Parameters (Trust & Safety Meters) -->
+            <div class="bg-white rounded-2xl p-5 card-shadow border border-slate-100">
+                <h3 class="text-lg font-bold text-slate-800 border-b border-slate-100 pb-3 mb-4 flex items-center gap-2">
+                    <i class="fas fa-chart-line text-teal-600"></i>
+                    מדדי הערכת ביצוע
+                </h3>
+                
+                <div class="space-y-5">
+                    <!-- Safety Meter -->
+                    <div>
+                        <div class="flex justify-between text-sm mb-1.5 font-semibold">
+                            <span class="flex items-center gap-1.5 text-teal-700">
+                                <i class="fas fa-shield-virus"></i> בטיחות וסטריליות
+                            </span>
+                            <span id="safety-percent">100%</span>
+                        </div>
+                        <div class="w-full bg-slate-100 h-3 rounded-full overflow-hidden">
+                            <div id="safety-bar" class="bg-teal-500 h-full rounded-full transition-all duration-500" style="width: 100%"></div>
+                        </div>
+                        <p class="text-xs text-slate-400 mt-1">שמירה על בטיחות בקטריאלית ושלבי עבודה סטריליים</p>
+                    </div>
+
+                    <!-- Trust Meter -->
+                    <div>
+                        <div class="flex justify-between text-sm mb-1.5 font-semibold">
+                            <span class="flex items-center gap-1.5 text-pink-600">
+                                <i class="fas fa-heart animate-pulse"></i> אמון ושביעות רצון
+                            </span>
+                            <span id="trust-percent">50%</span>
+                        </div>
+                        <div class="w-full bg-slate-100 h-3 rounded-full overflow-hidden">
+                            <div id="trust-bar" class="bg-pink-500 h-full rounded-full transition-all duration-500" style="width: 50%"></div>
+                        </div>
+                        <p class="text-xs text-slate-400 mt-1">אמפתיה, הסברים מובנים והקשבה למטופלת</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Vitals card (revealed only upon action) -->
+            <div id="vitals-card" class="bg-slate-900 text-white rounded-2xl p-5 card-shadow border border-slate-700 hidden">
+                <h3 class="text-lg font-bold text-teal-400 border-b border-slate-850 pb-3 mb-4 flex items-center gap-2">
+                    <i class="fas fa-heartbeat"></i>
+                    כרטיס מדדים חיוניים
+                </h3>
+                <div class="grid grid-cols-2 gap-4 text-center">
+                    <div class="bg-slate-800 p-2.5 rounded-xl border border-slate-700">
+                        <span class="block text-xs text-slate-400 font-medium">לחץ דם</span>
+                        <span class="text-lg font-bold text-emerald-400">120/75 mmHg</span>
+                    </div>
+                    <div class="bg-slate-800 p-2.5 rounded-xl border border-slate-700">
+                        <span class="block text-xs text-slate-400 font-medium">חום גוף</span>
+                        <span class="text-lg font-bold text-amber-400">36.7 °C</span>
+                    </div>
+                    <div class="bg-slate-800 p-2.5 rounded-xl border border-slate-700">
+                        <span class="block text-xs text-slate-400 font-medium">דופק</span>
+                        <span class="text-lg font-bold text-teal-400">75 BPM</span>
+                    </div>
+                    <div class="bg-slate-800 p-2.5 rounded-xl border border-slate-700">
+                        <span class="block text-xs text-slate-400 font-medium">סטורציה</span>
+                        <span class="text-lg font-bold text-sky-400">98%</span>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Right Panel: Simulation Space (Cols 8) -->
+        <section class="lg:col-span-8 flex flex-col gap-6">
+            
+            <!-- Game Introduction / Welcome Screen -->
+            <div id="welcome-screen" class="bg-white rounded-2xl p-6 md:p-8 card-shadow border border-slate-100 flex flex-col items-center justify-center text-center">
+                <div class="w-20 h-20 bg-teal-50 rounded-full flex items-center justify-center mb-6 border border-teal-200">
+                    <i class="fas fa-user-md text-4xl text-teal-600"></i>
+                </div>
+                <h2 class="text-2xl font-bold text-slate-800 mb-3">ברוכים הבאים לסימולטור OSCE אינטראקטיבי!</h2>
+                <p class="text-slate-600 max-w-xl mb-6">
+                    הנך עומד/ת להתחיל בחינת הערכה קלינית מדומה עבור קורס על-בסיסי בגריאטריה. משימתך היא לנהל את המפגש עם המטופלת **דינה ברוש**, לבצע אומדן, לבצע את המיומנות הקלינית הסטרילית של החלפת חבישה ומחבר בפיק ליין, להדריך את המטופלת ולעבור תחקיר מסכם.
+                </p>
+                <div class="bg-slate-50 p-4 rounded-xl text-right max-w-xl w-full mb-6 text-sm text-slate-600 border border-slate-100 space-y-2">
+                    <h4 class="font-bold text-slate-700 mb-1 flex items-center gap-1.5">
+                        <i class="fas fa-info-circle text-teal-600"></i> חוקי המשחק והבטיחות:
+                    </h4>
+                    <p>✓ ענה על שאלותיה של דינה במקצועיות ובאמפתיה.</p>
+                    <p>✓ שים לב לחוקי הסטריליות! טעות סטרילית בעגלת הטיפול תפגע קשות בציון הבטיחות.</p>
+                    <p>✓ בסיום התרחיש המעשי תעבור תחקיר (Debriefing) תיאורטי מורחב.</p>
+                </div>
+                <button onclick="startGame()" class="bg-teal-600 hover:bg-teal-700 text-white font-bold px-8 py-3.5 rounded-xl text-lg shadow-lg shadow-teal-600/20 transition-all transform hover:scale-105">
+                    התחל סימולציה <i class="fas fa-play mr-1"></i>
+                </button>
+            </div>
+
+            <!-- Main Simulation Screen (Hidden initially) -->
+            <div id="simulation-board" class="bg-white rounded-2xl card-shadow border border-slate-100 overflow-hidden hidden flex-grow flex flex-col">
+                
+                <!-- Step Progress Header -->
+                <div class="bg-slate-50 border-b border-slate-100 px-6 py-3 flex flex-wrap justify-between items-center gap-3">
+                    <span class="text-sm font-semibold text-slate-500 uppercase tracking-wider">שלב קליני:</span>
+                    <div class="flex items-center gap-2">
+                        <span id="step-badge-1" class="px-3 py-1 rounded-full text-xs font-bold bg-teal-600 text-white">1. היכרות ואומדן</span>
+                        <i class="fas fa-chevron-left text-xs text-slate-300"></i>
+                        <span id="step-badge-2" class="px-3 py-1 rounded-full text-xs font-bold bg-slate-200 text-slate-500">2. הטיפול הסטרילי</span>
+                        <i class="fas fa-chevron-left text-xs text-slate-300"></i>
+                        <span id="step-badge-3" class="px-3 py-1 rounded-full text-xs font-bold bg-slate-200 text-slate-500">3. הדרכה</span>
+                        <i class="fas fa-chevron-left text-xs text-slate-300"></i>
+                        <span id="step-badge-4" class="px-3 py-1 rounded-full text-xs font-bold bg-slate-200 text-slate-500">4. תחקיר</span>
+                    </div>
+                </div>
+
+                <!-- Main Grid: Visualization Area & Interactive Dialog Area -->
+                <div class="grid grid-cols-1 md:grid-cols-12 flex-grow min-h-[480px]">
+                    
+                    <!-- Left Interaction Frame: Patient visualization / Practical Arm Simulator -->
+                    <div class="md:col-span-5 bg-slate-50 p-6 flex flex-col justify-between items-center border-l border-slate-100">
+                        
+                        <div class="w-full text-center">
+                            <h4 id="action-title" class="font-bold text-slate-700 text-sm mb-3">אתר הטיפול: זרוע המטופלת</h4>
+                        </div>
+
+                        <!-- Arm and PICC Line SVG Representation -->
+                        <div class="relative w-full max-w-[240px] flex items-center justify-center my-4">
+                            <svg viewBox="0 0 200 400" class="w-full h-auto drop-shadow-md">
+                                <!-- Arm background -->
+                                <path d="M 60 0 C 60 100, 40 220, 20 400 L 160 400 C 140 220, 120 100, 120 0 Z" fill="#ffe3d1" stroke="#f3c6ab" stroke-width="2"/>
+                                <!-- PICC Site -->
+                                <circle cx="85" cy="180" r="14" fill="#ff7f7f" opacity="0.3" id="picc-site-redness" class="hidden"/>
+                                
+                                <!-- Catheter Tube -->
+                                <path d="M 85 180 Q 95 185, 110 240 Q 115 250, 120 260" fill="none" stroke="#bc98ff" stroke-width="4" id="catheter-tube"/>
+                                
+                                <!-- PICC Clamp -->
+                                <rect x="100" y="215" width="16" height="10" rx="3" fill="#8b5cf6" id="clamp-element" class="cursor-pointer transition-all hover:scale-110"/>
+                                
+                                <!-- Needle-free valve (Ventil) -->
+                                <path d="M 115 250 L 125 270 L 132 268 L 122 248 Z" fill="#4f46e5" id="valve-element" class="cursor-pointer transition-all hover:scale-110"/>
+                                
+                                <!-- Tegaderm Transparent Dressing -->
+                                <rect x="55" y="150" width="60" height="60" rx="8" fill="rgba(255, 255, 255, 0.4)" stroke="#cbd5e1" stroke-width="1.5" id="dressing-element" class="cursor-pointer transition-all hover:bg-slate-300/20"/>
+                                <!-- Splint / Adhesive Securement -->
+                                <path d="M 50 165 L 120 165" stroke="#fff" stroke-width="6" stroke-linecap="round" id="securing-tape-1"/>
+                                <path d="M 50 195 L 120 195" stroke="#fff" stroke-width="6" stroke-linecap="round" id="securing-tape-2"/>
+                            </svg>
+
+                            <!-- Live Floating labels for the SVG components -->
+                            <div id="svg-labels" class="absolute inset-0 pointer-events-none text-[10px] font-bold">
+                                <span class="absolute top-[37%] left-[10%] bg-slate-800/80 text-white px-1.5 py-0.5 rounded shadow">חבישה שקופה</span>
+                                <span class="absolute top-[52%] left-[62%] bg-slate-800/80 text-white px-1.5 py-0.5 rounded shadow">תפס (Clamp)</span>
+                                <span class="absolute top-[65%] left-[5%] bg-slate-800/80 text-white px-1.5 py-0.5 rounded shadow">שסתום (Ventil)</span>
+                            </div>
+                        </div>
+
+                        <!-- Feedback Box in Visualization area -->
+                        <div id="vis-feedback" class="w-full bg-teal-50 text-teal-800 border border-teal-100 p-3 rounded-xl text-center text-xs font-semibold">
+                            דינה מתבוננת בך וממתינה לשאלות הזיהוי הראשוניות.
+                        </div>
+
+                    </div>
+
+                    <!-- Right Conversation/Options Console -->
+                    <div class="md:col-span-7 p-6 flex flex-col justify-between">
+                        
+                        <!-- Dialogue / Log box -->
+                        <div class="flex-grow flex flex-col justify-end min-h-[220px]">
+                            <!-- Dialog Stream -->
+                            <div id="dialogue-stream" class="space-y-4 mb-4 overflow-y-auto max-h-[300px] pr-2">
+                                <!-- Initial dialogue -->
+                                <div class="flex items-start gap-3 flex-row-reverse text-left">
+                                    <div class="bg-teal-600 text-white text-xs font-bold rounded-lg px-2 py-1 select-none">אח/ות</div>
+                                    <div class="bg-teal-50 text-slate-800 text-sm rounded-2xl rounded-tr-none px-4 py-2.5 shadow-sm max-w-[85%]">
+                                        שלום דינה, אני האח/ות המטפל/ת שלך היום.
+                                    </div>
+                                </div>
+                                <div class="flex items-start gap-3 text-right">
+                                    <div class="bg-slate-700 text-white text-xs font-bold rounded-lg px-2 py-1 select-none">דינה</div>
+                                    <div class="bg-slate-100 text-slate-800 text-sm rounded-2xl rounded-tl-none px-4 py-2.5 shadow-sm max-w-[85%]">
+                                        נעים מאוד, קוראים לי דינה ברוש. הצינורית הזו קצת מבהילה אותי...
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Option Buttons Container -->
+                        <div id="action-console" class="border-t border-slate-100 pt-4 space-y-2">
+                            <!-- Dynamic Buttons Rendered by JS -->
+                        </div>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+            <!-- Practical Equipment/Tray Game Panel (Revealed in Stage 2) -->
+            <div id="tray-board" class="bg-slate-50 rounded-2xl p-6 card-shadow border border-slate-200 hidden">
+                <div class="flex justify-between items-center border-b border-slate-200 pb-3 mb-4">
+                    <h3 class="text-base font-bold text-slate-700 flex items-center gap-1.5">
+                        <i class="fas fa-clipboard-list text-teal-600"></i>
+                        עגלת חבישה וציוד סטרילי
+                    </h3>
+                    <span class="bg-slate-200 text-slate-600 text-xs font-bold px-2.5 py-1 rounded-full">לחץ על הציוד לפי סדר השימוש הנכון</span>
+                </div>
+                
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    <!-- Tool 1: Hand Sanitizer -->
+                    <button onclick="applyTool('sanitizer')" class="tool-btn bg-white hover:bg-slate-100 border border-slate-200 p-3 rounded-xl flex flex-col items-center justify-center text-center transition-all hover:scale-105 shadow-sm" id="tool-sanitizer">
+                        <i class="fas fa-pump-medical text-teal-600 text-2xl mb-1.5"></i>
+                        <span class="text-xs font-bold">נוזל חיטוי ידיים</span>
+                    </button>
+
+                    <!-- Tool 2: Non-sterile Gloves -->
+                    <button onclick="applyTool('regular-gloves')" class="tool-btn bg-white hover:bg-slate-100 border border-slate-200 p-3 rounded-xl flex flex-col items-center justify-center text-center transition-all hover:scale-105 shadow-sm" id="tool-regular-gloves">
+                        <i class="fas fa-hands text-slate-600 text-2xl mb-1.5"></i>
+                        <span class="text-xs font-bold">כפפות רגילות</span>
+                    </button>
+
+                    <!-- Tool 3: Masks -->
+                    <button onclick="applyTool('masks')" class="tool-btn bg-white hover:bg-slate-100 border border-slate-200 p-3 rounded-xl flex flex-col items-center justify-center text-center transition-all hover:scale-105 shadow-sm" id="tool-masks">
+                        <i class="fas fa-head-side-mask text-indigo-600 text-2xl mb-1.5"></i>
+                        <span class="text-xs font-bold">מסכות (מטופל+נבחן)</span>
+                    </button>
+
+                    <!-- Tool 4: Sterile Pack -->
+                    <button onclick="applyTool('sterile-field')" class="tool-btn bg-white hover:bg-slate-100 border border-slate-200 p-3 rounded-xl flex flex-col items-center justify-center text-center transition-all hover:scale-105 shadow-sm" id="tool-sterile-field">
+                        <i class="fas fa-box text-amber-600 text-2xl mb-1.5"></i>
+                        <span class="text-xs font-bold">פתיחת שדה סטרילי</span>
+                    </button>
+
+                    <!-- Tool 5: Sterile Gloves -->
+                    <button onclick="applyTool('sterile-gloves')" class="tool-btn bg-white hover:bg-slate-100 border border-slate-200 p-3 rounded-xl flex flex-col items-center justify-center text-center transition-all hover:scale-105 shadow-sm" id="tool-sterile-gloves">
+                        <i class="fas fa-hand-sparkles text-teal-500 text-2xl mb-1.5"></i>
+                        <span class="text-xs font-bold">כפפות סטריליות</span>
+                    </button>
+
+                    <!-- Tool 6: Chlorhexidine Wipes -->
+                    <button onclick="applyTool('wipes')" class="tool-btn bg-white hover:bg-slate-100 border border-slate-200 p-3 rounded-xl flex flex-col items-center justify-center text-center transition-all hover:scale-105 shadow-sm" id="tool-wipes">
+                        <i class="fas fa-prescription-bottle text-rose-500 text-2xl mb-1.5"></i>
+                        <span class="text-xs font-bold">חיטוי אתר עור (x3)</span>
+                    </button>
+
+                    <!-- Tool 7: Secure Valve -->
+                    <button onclick="applyTool('valve')" class="tool-btn bg-white hover:bg-slate-100 border border-slate-200 p-3 rounded-xl flex flex-col items-center justify-center text-center transition-all hover:scale-105 shadow-sm" id="tool-valve">
+                        <i class="fas fa-plug text-purple-600 text-2xl mb-1.5"></i>
+                        <span class="text-xs font-bold">החלפת ונטיל סטרילי</span>
+                    </button>
+
+                    <!-- Tool 8: Date Ink Pen -->
+                    <button onclick="applyTool('pen')" class="tool-btn bg-white hover:bg-slate-100 border border-slate-200 p-3 rounded-xl flex flex-col items-center justify-center text-center transition-all hover:scale-105 shadow-sm" id="tool-pen">
+                        <i class="fas fa-pen-fancy text-emerald-600 text-2xl mb-1.5"></i>
+                        <span class="text-xs font-bold">רישום תאריך על חבישה</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Quiz Screen for Debriefing Panel (Revealed in Stage 4) -->
+            <div id="quiz-board" class="bg-white rounded-2xl p-6 md:p-8 card-shadow border border-slate-100 hidden">
+                <div class="flex items-center gap-2 mb-4 text-slate-500">
+                    <span class="bg-slate-100 text-slate-600 px-3 py-1 rounded-full font-bold text-xs">חלק 4: תחקיר</span>
+                    <i class="fas fa-chevron-left text-xs"></i>
+                    <span class="text-sm font-semibold">שאלות הערכה תיאורטיות</span>
+                </div>
+                
+                <h2 class="text-xl font-bold text-slate-800 mb-2">תחקיר (Debriefing) קליני</h2>
+                <p class="text-slate-500 text-sm mb-6">ענה על שאלות הידע הבאות כדי לחתום את הבחינה. השאלות מבוססות על ראיות וספרות גריאטרית עדכנית.</p>
+
+                <div id="quiz-question-container" class="space-y-6">
+                    <!-- Current Quiz Question and choices rendered here by JS -->
+                </div>
+            </div>
+
+            <!-- GameOver Screen -->
+            <div id="gameover-screen" class="bg-white rounded-2xl p-6 md:p-8 card-shadow border border-slate-100 text-center hidden">
+                <div class="w-20 h-20 bg-emerald-50 text-emerald-600 rounded-full flex items-center justify-center mx-auto mb-6 border-2 border-emerald-100">
+                    <i class="fas fa-trophy text-4xl"></i>
+                </div>
+                <h2 class="text-2xl font-bold text-slate-800 mb-2">הסימולציה הושלמה בהצלחה!</h2>
+                <p class="text-slate-500 max-w-md mx-auto mb-6">סיימת את כלל שלבי התחנה כולל הטיפול המעשי, הדרכת דינה ומענה על שאלות התחקיר הגריאטריות.</p>
+                
+                <!-- Performance Overview -->
+                <div class="bg-slate-50 max-w-lg mx-auto p-5 rounded-2xl border border-slate-100 mb-6 space-y-4">
+                    <div class="grid grid-cols-3 gap-2 text-center">
+                        <div class="bg-white p-3 rounded-xl shadow-sm">
+                            <span class="block text-xs text-slate-400 font-medium mb-1">ניקוד סופי</span>
+                            <span id="final-score" class="text-xl font-bold text-teal-600">100</span>
+                        </div>
+                        <div class="bg-white p-3 rounded-xl shadow-sm">
+                            <span class="block text-xs text-slate-400 font-medium mb-1">מדד בטיחות</span>
+                            <span id="final-safety" class="text-xl font-bold text-emerald-600">100%</span>
+                        </div>
+                        <div class="bg-white p-3 rounded-xl shadow-sm">
+                            <span class="block text-xs text-slate-400 font-medium mb-1">שביעות רצון</span>
+                            <span id="final-trust" class="text-xl font-bold text-pink-600">100%</span>
+                        </div>
+                    </div>
+
+                    <div class="border-t border-slate-200/60 pt-4">
+                        <h4 class="font-bold text-slate-700 text-sm mb-1.5">הערכת הבוחן המסכמת:</h4>
+                        <p id="eval-feedback" class="text-xs text-slate-600 leading-relaxed">
+                            הפגנת שליטה יוצאת דופן במיומנות הסטרילית. הדיאלוג שלך היה רגיש ואמפתי ביותר, ושלבי הטיפול וההסברים תואמים את חוזרי משרד הבריאות והספרות.
+                        </p>
+                    </div>
+                </div>
+
+                <button onclick="location.reload()" class="bg-teal-600 hover:bg-teal-700 text-white font-bold px-6 py-3 rounded-xl shadow-md transition-all">
+                    נסה שוב <i class="fas fa-redo-alt ml-1"></i>
+                </button>
+            </div>
+
+        </section>
+
+    </main>
+
+    <!-- Footer Area -->
+    <footer class="bg-slate-900 text-slate-400 py-6 text-center border-t border-slate-800 text-xs font-medium">
+        <div class="max-w-7xl mx-auto px-6">
+            <p>© 2026 קורס על-בסיסי בגריאטריה | פיתוח סימולציות הערכה מדומוֹת מבוססות ספרות</p>
+            <p class="mt-1 text-slate-500">פותח ע"י מירית קרייצר בהתאם להנחיות המוסדיות של משרד הבריאות</p>
+        </div>
+    </footer>
+
+    <script>
+        // Game State Variables
+        let currentStage = 1; 
+        let score = 0;
+        let safety = 100;
+        let trust = 50;
+        let timeRemaining = 15 * 60; // 15 mins in seconds
+        let gameTimerInterval = null;
+        
+        // Practical Stage Steps Tracker
+        let currentPracticalStep = 1;
+        let isClampClosed = false;
+        let isDressingRemoved = false;
+        let isWipedDressingSite = 0; // needs to reach 3 times
+        let isWipedLumenTip = 0; // needs to reach 3 times
+        let isDressingApplied = false;
+        let isValveReplaced = false;
+        let isMaskApplied = false;
+        let isSterileGlovesWorn = false;
+        let isRegularGlovesWorn = false;
+        let isHandSanitized = false;
+        let isSterilePackOpened = false;
+
+        // Current Stage dialogues and options
+        let currentDialogueIndex = 0;
+
+        // Dialogue Nodes for Stage 1: Identification & Assessment
+        const stage1Dialogues = [
+            {
+                prompt: "עלייך להתחיל את המפגש. מהי הפנייה הנכונה והמקצועית ביותר לדינה?",
+                options: [
+                    {
+                        text: "שלום, אני האח/ות שלך להיום. בואי נתחיל ישר בהחלפת החבישה כדי שלא נבזבז זמן.",
+                        next: 1, scoreDelta: 5, trustDelta: -10, safetyDelta: 0,
+                        feedback: "פנייה קרה מדי וללא תהליך זיהוי מטופל. דינה נשארת מתוחה."
+                    },
+                    {
+                        text: "שלום דינה, נעים מאוד. אני האח/ות המטפל/ת בך היום במחלקת השיקום. האם תוכלי לאמת לי את שמך המלא ותעודת הזהות שלך?",
+                        next: 1, scoreDelta: 15, trustDelta: 20, safetyDelta: 10,
+                        feedback: "מצוין! הצגה עצמית ברורה וביצוע של זיהוי מטופל פעיל כנדרש בבטיחות הטיפול."
+                    },
+                    {
+                        text: "היי, הגעתי מעגלת הטיפולים. הורידי את שרוול היד בבקשה.",
+                        next: 1, scoreDelta: 0, trustDelta: -20, safetyDelta: 0,
+                        feedback: "גישה בוטה ולא טיפולית. דינה נלחצת."
+                    }
+                ]
+            },
+            {
+                prompt: "דינה מציגה את עצמה ומאמתת את הפרטים. היא מוסיפה: 'הגעתי לפה בגלל שהניתוח בגב הזדהם וצריך לקבל אנטיביוטיקה, אבל אני ממש לחוצה ומבוהלת מהצינורית הזו שיש לי ביד'. כיצד תגיב/י?",
+                options: [
+                    {
+                        text: "אין ממה להילחץ, זה רק פיק ליין קטן וכולם עוברים את זה במחלקה.",
+                        next: 2, scoreDelta: 5, trustDelta: -5, safetyDelta: 0,
+                        feedback: "ביטול רגשות המטופלת פוגע באמון. נסי להפגין אמפתיה פעילה."
+                    },
+                    {
+                        text: "אני מבין/ה לחלוטין את החשש שלך, דינה. הצינורית הזו נקראת פיק-ליין, היא בטוחה מאוד ומאפשרת טיפול יעיל ללא דקירות חוזרות. אני אסביר לך כל שלב בטיפול ונשמור עליך מוגנת.",
+                        next: 2, scoreDelta: 15, trustDelta: 25, safetyDelta: 0,
+                        feedback: "נפלא! אמפתיה, תמיכה והכלה רגשית המפחיתים חרדה ומגבירים את אמון המטופלת."
+                    },
+                    {
+                        text: "בסדר גמור. אלרגיות יש לך?",
+                        next: 2, scoreDelta: 5, trustDelta: -10, safetyDelta: 0,
+                        feedback: "מעבר קר מדי לשאלות אנמנזה מבלי להגיב לחרדה שהביעה דינה."
+                    }
+                ]
+            },
+            {
+                prompt: "כעת עלייך לבצע אנמנזה רפואית ותרופתית. מה תרצה/י לברר?",
+                options: [
+                    {
+                        text: "דינה, אשמח לדעת האם יש לך מחלות רקע, אילו תרופות את נוטלת קבוע והאם יש לך אלרגיה כלשהי?",
+                        next: 3, scoreDelta: 15, trustDelta: 15, safetyDelta: 10,
+                        feedback: "שאלה מקיפה וחשובה. דינה מוסרת את כרטיס התרופות ומציינת שאינה אלרגית לשום דבר שרשום קבוע."
+                    },
+                    {
+                        text: "האם את מעשנת או שותה אלכוהול קבוע?",
+                        next: 3, scoreDelta: 5, trustDelta: 5, safetyDelta: 0,
+                        feedback: "בירור חשוב, אך משני לבירור טיפול תרופתי קבוע ואלרגיות."
+                    }
+                ]
+            },
+            {
+                prompt: "בירור אלרגיות ומחלות רקע. דינה מספרת שהיא סובלת מסוכרת ויתר לחץ דם, והתרופות שלה הן מטפורמין 850 מ\"ג, קפטופריל 5 מ\"ג, ומקבלת אנטיביוטיקה בשם Vancoavenir 1G. מה השאלה הבאה שלך?",
+                options: [
+                    {
+                        text: "האם נטלת את התרופות שלך היום קבוע, והאם ידועה רגישות/אלרגיה מיוחדת?",
+                        next: 4, scoreDelta: 10, trustDelta: 10, safetyDelta: 10,
+                        feedback: "מעולה. בירור קריטי של לקיחה בפועל ואלרגיות. דינה אומרת שאין אלרגיות ידועות."
+                    },
+                    {
+                        text: "מעולה, נעבור ישר לבדיקת הפיק-ליין.",
+                        next: 4, scoreDelta: 5, trustDelta: 0, safetyDelta: -5,
+                        feedback: "חשוב לברר האם נטלה את תרופותיה ולוודא אי היעדר אלרגיות מוגדרות."
+                    }
+                ]
+            },
+            {
+                prompt: "כעת תבצע/י אומדן סוציאלי, רמת פעילות גופנית ורצון לחזור לשגרה.",
+                options: [
+                    {
+                        text: "דינה, איך את מתנהלת בבית בדרך כלל? האם יש לך תמיכה? והאם ביצעת פעילות גופנית כלשהי בשגרה שלך?",
+                        next: 5, scoreDelta: 15, trustDelta: 15, safetyDelta: 0,
+                        feedback: "מצוין. אומדן מותאם לגיל המבוגר. דינה מספרת שהיא ספורטיבית מאוד (מתאמנת 4-5 פעמים בשבוע בשגרה) ורוצה לחזור לזה מהר, ובעלה מסייע לה בבית."
+                    },
+                    {
+                        text: "איך את ישנה בלילה?",
+                        next: 5, scoreDelta: 5, trustDelta: 5, safetyDelta: 0,
+                        feedback: "בירור טוב אך פחות ממוקד באומדן התפקודי והסוציאלי המלא של דינה."
+                    }
+                ]
+            },
+            {
+                prompt: "לפני תחילת ההחלפה המעשית, עלייך לבצע אומדן של הצנתר והעור סביבו. מה תבקש/י מדינה?",
+                options: [
+                    {
+                        text: "דינה, אפשר בבקשה לראות את אתר הפיק ליין שלך? אני מעוניין/ת לבדוק את שלמות העור, שהאזור לא אדום, ללא נפיחות, ללא הפרשות מוגלתיות ושהחבישה השקופה שלמה ותקינה.",
+                        next: 6, scoreDelta: 20, trustDelta: 10, safetyDelta: 15,
+                        feedback: "מושלם! הגדרת במפורש מה נכלל באומדן העור (אודם, הפרשה, נפיחות, שלמות). כעת מוצג האתר הקיים והוא נראה נקי ותקין."
+                    },
+                    {
+                        text: "תרימי שרוול בבקשה שאראה את הצינורית.",
+                        next: 6, scoreDelta: 5, trustDelta: -10, safetyDelta: 5,
+                        feedback: "חסר הסבר קליני על מהות האומדן והבדיקה לדינה."
+                    }
+                ]
+            },
+            {
+                prompt: "בירור סימנים חיוניים. עלייך למדוד ל\"ד, חום, דופק וריווי חמצן.",
+                options: [
+                    {
+                        text: "דינה, אקח כעת סימנים חיוניים (לחץ דם, חום, דופק וסטורציה) כדי לוודא שאין עדות לזיהום סיסטמי.",
+                        next: 7, scoreDelta: 15, trustDelta: 10, safetyDelta: 15,
+                        feedback: "מצוין. מדידת המדדים בוצעה. נתונים מוצגים בכרטיסייה הצדדית השחורה."
+                    }
+                ]
+            }
+        ];
+
+        function startGame() {
+            playSound('click');
+            document.getElementById('welcome-screen').classList.add('hidden');
+            document.getElementById('simulation-board').classList.remove('hidden');
+            
+            // Start the OSCE timer
+            timeRemaining = 15 * 60;
+            if (gameTimerInterval) clearInterval(gameTimerInterval);
+            gameTimerInterval = setInterval(updateTimer, 1000);
+            
+            loadStage1Dialogue(0);
+        }
+
+        function updateTimer() {
+            if (timeRemaining <= 0) {
+                clearInterval(gameTimerInterval);
+                timeRemaining = 0;
+                document.getElementById('timer-display').innerText = "00:00";
+                showCustomAlert("הזמן הסתיים!", "הזמן המוקצב לתחנה (15 דקות) הסתיים בהצלחה. כעת נעבור ישירות למסך התחקיר.", goToQuiz);
+                return;
+            }
+            timeRemaining--;
+            const mins = Math.floor(timeRemaining / 60);
+            const secs = timeRemaining % 60;
+            document.getElementById('timer-display').innerText = 
+                `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+        }
+
+        function updateStats(scoreDelta, trustDelta, safetyDelta) {
+            score = Math.max(0, score + scoreDelta);
+            trust = Math.min(100, Math.max(0, trust + trustDelta));
+            safety = Math.min(100, Math.max(0, safety + safetyDelta));
+            
+            document.getElementById('score-display').innerText = score;
+            document.getElementById('trust-percent').innerText = `${trust}%`;
+            document.getElementById('trust-bar').style.width = `${trust}%`;
+            document.getElementById('safety-percent').innerText = `${safety}%`;
+            document.getElementById('safety-bar').style.width = `${safety}%`;
+
+            // Adjust trust color based on levels
+            if (trust < 30) {
+                document.getElementById('trust-bar').className = "bg-rose-500 h-full rounded-full transition-all duration-500";
+            } else if (trust < 70) {
+                document.getElementById('trust-bar').className = "bg-amber-500 h-full rounded-full transition-all duration-500";
+            } else {
+                document.getElementById('trust-bar').className = "bg-pink-500 h-full rounded-full transition-all duration-500";
+            }
+
+            // Adjust safety color
+            if (safety < 40) {
+                document.getElementById('safety-bar').className = "bg-rose-500 h-full rounded-full transition-all duration-500";
+            } else if (safety < 75) {
+                document.getElementById('safety-bar').className = "bg-amber-500 h-full rounded-full transition-all duration-500";
+            } else {
+                document.getElementById('safety-bar').className = "bg-teal-500 h-full rounded-full transition-all duration-500";
+            }
+        }
+
+        function loadStage1Dialogue(index) {
+            currentDialogueIndex = index;
+            if (index >= stage1Dialogues.length) {
+                // Completed Stage 1, move to Stage 2: Practical
+                transitionToStage2();
+                return;
+            }
+
+            const current = stage1Dialogues[index];
+            const consoleArea = document.getElementById('action-console');
+            consoleArea.innerHTML = '';
+
+            // Update dialogue instruction
+            document.getElementById('action-title').innerText = "בירור קליני ואומדנים";
+
+            current.options.forEach((opt, idx) => {
+                const btn = document.createElement('button');
+                btn.className = "w-full text-right bg-white hover:bg-teal-50 hover:text-teal-900 border border-slate-200 hover:border-teal-300 p-3.5 rounded-xl text-sm font-semibold transition-all shadow-sm flex items-center gap-3";
+                
+                let iconClass = "fa-comment-medical text-teal-600";
+                if (idx === 1) iconClass = "fa-user-nurse text-indigo-600";
+                if (idx === 2) iconClass = "fa-notes-medical text-slate-500";
+
+                btn.innerHTML = `<i class="fas ${iconClass} text-lg shrink-0"></i> <span class="flex-grow">${opt.text}</span>`;
+                btn.onclick = () => selectDialogueOption(opt);
+                consoleArea.appendChild(btn);
+            });
+        }
+
+        function selectDialogueOption(option) {
+            playSound('click');
+            
+            // Append to dialog stream
+            const stream = document.getElementById('dialogue-stream');
+            
+            // Nurse text
+            const nurseDiv = document.createElement('div');
+            nurseDiv.className = "flex items-start gap-3 flex-row-reverse text-left";
+            nurseDiv.innerHTML = `
+                <div class="bg-teal-600 text-white text-xs font-bold rounded-lg px-2 py-1 select-none">אח/ות</div>
+                <div class="bg-teal-50 text-slate-800 text-sm rounded-2xl rounded-tr-none px-4 py-2.5 shadow-sm max-w-[85%]">${option.text}</div>
+            `;
+            stream.appendChild(nurseDiv);
+
+            // Visual box feedback
+            document.getElementById('vis-feedback').innerText = option.feedback;
+
+            // Apply stats
+            updateStats(option.scoreDelta, option.trustDelta, option.safetyDelta);
+            
+            if (option.scoreDelta > 10) {
+                playSound('correct');
+            } else if (option.safetyDelta < 0 || option.trustDelta < 0) {
+                playSound('wrong');
+            }
+
+            // Scroll stream to bottom
+            stream.scrollTop = stream.scrollHeight;
+
+            // Move to next step or fetch patient reply
+            setTimeout(() => {
+                let replyText = "";
+                if (currentDialogueIndex === 0) {
+                    replyText = "כן, אני דינה ברוש, ת.ז 012345678. באמת הניתוח שעברתי בגב בגלל שבר בחוליות מותניות הזדהם ואני ממש מודאגת.";
+                } else if (currentDialogueIndex === 1) {
+                    replyText = "תודה לך, זה מאוד מרגיע אותי שאת/ה מסביר/ה לי הכל. תרצה/י לדעת משהו עלי?";
+                } else if (currentDialogueIndex === 2) {
+                    replyText = "כן, יש לי סוכרת ויתר לחץ דם, אני די מאוזנת עם הטיפול התרופתי שלי ביום-יום. הבאתי איתי את הכרטיס.";
+                } else if (currentDialogueIndex === 3) {
+                    replyText = "כן, לקחתי הכל הבוקר. וגם את מנת האנטיביוטיקה VANCOAVENIR כבר נתנו לי דרך הפיק ליין.";
+                } else if (currentDialogueIndex === 4) {
+                    replyText = "בבית אני מאוד פעילה, מתאמנת 4-5 פעמים בשבוע ורואה בזה חשיבות רבה. בעלי עוזר לי בבית.";
+                } else if (currentDialogueIndex === 5) {
+                    replyText = "בבקשה, תסתכל/י. מה בדיוק את/ה רוצה לבדוק שם?";
+                    // Reveal dressing interactive look
+                    document.getElementById('picc-site-redness').classList.remove('hidden');
+                } else if (currentDialogueIndex === 6) {
+                    replyText = "בבקשה, תמדוד/תמדדי. הנה הכרטיסייה של המדדים שלי.";
+                    // Show vitals card on sidebar
+                    document.getElementById('vitals-card').classList.remove('hidden');
+                }
+
+                const patientDiv = document.createElement('div');
+                patientDiv.className = "flex items-start gap-3 text-right";
+                patientDiv.innerHTML = `
+                    <div class="bg-slate-700 text-white text-xs font-bold rounded-lg px-2 py-1 select-none">דינה</div>
+                    <div class="bg-slate-100 text-slate-800 text-sm rounded-2xl rounded-tl-none px-4 py-2.5 shadow-sm max-w-[85%]">${replyText}</div>
+                `;
+                stream.appendChild(patientDiv);
+                stream.scrollTop = stream.scrollHeight;
+
+                // Load next node
+                setTimeout(() => {
+                    loadStage1Dialogue(currentDialogueIndex + 1);
+                }, 1000);
+
+            }, 1000);
+        }
+
+        function transitionToStage2() {
+            playSound('victory');
+            currentStage = 2;
+            
+            // Adjust step badges UI
+            document.getElementById('step-badge-1').className = "px-3 py-1 rounded-full text-xs font-bold bg-slate-200 text-slate-500";
+            document.getElementById('step-badge-2').className = "px-3 py-1 rounded-full text-xs font-bold bg-teal-600 text-white";
+
+            // Visual site label update
+            document.getElementById('action-title').innerText = "החלפת חבישה ומחבר ונטיל";
+            document.getElementById('vis-feedback').innerText = "עגלת הטיפול מוכנה. כעת עלייך לבצע את הטיפול בצורה סטרילית ומסודרת.";
+
+            // Log entry
+            const stream = document.getElementById('dialogue-stream');
+            const systemDiv = document.createElement('div');
+            systemDiv.className = "bg-amber-50 text-amber-900 border border-amber-100 text-xs rounded-xl p-3 text-center font-bold shadow-sm";
+            systemDiv.innerHTML = `<i class="fas fa-exclamation-circle"></i> מעבר לחלק המעשי: החלפת חבישה ומחבר (Ventil) בצנתר פיק-ליין.`;
+            stream.appendChild(systemDiv);
+            stream.scrollTop = stream.scrollHeight;
+
+            // Render buttons for user to explain actions to Dina
+            renderStage2Interactions();
+            
+            // Show the sterile equipment tray board
+            document.getElementById('tray-board').classList.remove('hidden');
+        }
+
+        function renderStage2Interactions() {
+            const consoleArea = document.getElementById('action-console');
+            consoleArea.innerHTML = `
+                <div class="bg-slate-50 border border-slate-200/60 p-4 rounded-xl text-xs space-y-1 text-slate-600 mb-2">
+                    <span class="block font-bold text-slate-700">הנחיות עבודה בשדה הסטרילי:</span>
+                    <span>1. בצע חיטוי ידיים והרכב כפפות רגילות ומסכות מגן (לנבחן ולמטופל).</span>
+                    <span>2. הסר את החבישה הישנה, חטא ידיים ופתח שדה סטרילי.</span>
+                    <span>3. הרכב כפפות סטריליות, בצע חיטוי אתר (3 פעמים) והנח חבישה שקופה חדשה.</span>
+                    <span>4. סגור את הקלאמפ, החלף את הונטיל הישן באופן סטרילי, חטא את קצה הלומן, וחבר את הונטיל החדש.</span>
+                </div>
+                <div class="flex flex-col gap-2">
+                    <button onclick="promptForDressing()" class="w-full text-right bg-white hover:bg-slate-50 border border-slate-200 p-2.5 rounded-xl text-xs font-bold flex items-center gap-2">
+                        <i class="fas fa-hand-holding-medical text-teal-600"></i> דינה מבקשת: 'בוא/י תחליף/י לי את החבישה ותסביר/י כל מה שאת/ה עושה'
+                    </button>
+                </div>
+            `;
+        }
+
+        function promptForDressing() {
+            playSound('click');
+            const stream = document.getElementById('dialogue-stream');
+            const replyText = "דינה: 'מצוין, אני אשמח להבין למה משמש כל חלק ואיך את/ה שומר/ת עלי מפני זיהומים'.";
+            const div = document.createElement('div');
+            div.className = "flex items-start gap-3 text-right";
+            div.innerHTML = `
+                <div class="bg-slate-700 text-white text-xs font-bold rounded-lg px-2 py-1 select-none">דינה</div>
+                <div class="bg-slate-100 text-slate-800 text-sm rounded-2xl rounded-tl-none px-4 py-2.5 shadow-sm max-w-[85%]">${replyText}</div>
+            `;
+            stream.appendChild(div);
+            stream.scrollTop = stream.scrollHeight;
+        }
+
+        // This manages the sequential logic of the physical OSCE steps
+        function applyTool(tool) {
+            playSound('click');
+            const stream = document.getElementById('dialogue-stream');
+            const feedback = document.getElementById('vis-feedback');
+
+            const logAction = (text, type = 'info') => {
+                const div = document.createElement('div');
+                div.className = `p-2.5 rounded-xl text-xs font-bold text-center border ${
+                    type === 'success' ? 'bg-emerald-50 text-emerald-900 border-emerald-100' : 
+                    type === 'warn' ? 'bg-rose-50 text-rose-900 border-rose-100' : 'bg-slate-100 text-slate-800 border-slate-200'
+                }`;
+                div.innerHTML = text;
+                stream.appendChild(div);
+                stream.scrollTop = stream.scrollHeight;
+            };
+
+            // STEP 1: Hand Sanitizer
+            if (tool === 'sanitizer') {
+                isHandSanitized = true;
+                logAction("✓ בוצע חיטוי ידיים היגייני עם נוזל אלכוהול בהצלחה.", 'success');
+                feedback.innerText = "הידיים מחוטאות. כעת יש לעטות כפפות רגילות (לא סטריליות).";
+                updateStats(5, 5, 5);
+                currentPracticalStep = 2;
+                return;
+            }
+
+            // STEP 2: Non-sterile Gloves
+            if (tool === 'regular-gloves') {
+                if (!isHandSanitized) {
+                    logAction("⚠️ שגיאה: ביצעת עטיית כפפות ללא חיטוי ידיים מקדים!", 'warn');
+                    updateStats(0, -5, -15);
+                    playSound('wrong');
+                    return;
+                }
+                isRegularGlovesWorn = true;
+                logAction("✓ כפפות חד-פעמיות רגילות (לא סטריליות) נעטו כהלכה.", 'success');
+                feedback.innerText = "כעת יש להניח מסכות מגן לך ולמטופל למניעת זיהומים נשימתיים.";
+                updateStats(5, 5, 5);
+                currentPracticalStep = 3;
+                return;
+            }
+
+            // STEP 3: Mask application
+            if (tool === 'masks') {
+                if (!isRegularGlovesWorn) {
+                    logAction("⚠️ שגיאה: יש לעטות כפפות רגילות תחילה!", 'warn');
+                    updateStats(0, 0, -10);
+                    playSound('wrong');
+                    return;
+                }
+                isMaskApplied = true;
+                logAction("✓ מסכות מגן כירורגיות הונחו עליך ועל המטופלת.", 'success');
+                feedback.innerText = "מצוין. כעת הסר את החבישה הישנה מהזרוע (לחץ על החבישה השקופה בזרוע הציור).";
+                
+                // Show dynamic question from patient
+                setTimeout(() => {
+                    const patDiv = document.createElement('div');
+                    patDiv.className = "flex items-start gap-3 text-right";
+                    patDiv.innerHTML = `
+                        <div class="bg-slate-700 text-white text-xs font-bold rounded-lg px-2 py-1 select-none">דינה</div>
+                        <div class="bg-slate-100 text-slate-800 text-sm rounded-2xl rounded-tl-none px-4 py-2.5 shadow-sm max-w-[85%]">
+                            'בשביל מה בעצם שנינו צריכים לעטות את המסכות האלה?'
+                        </div>
+                    `;
+                    stream.appendChild(patDiv);
+                    
+                    const nurseExplain = document.createElement('div');
+                    nurseExplain.className = "flex items-start gap-3 flex-row-reverse text-left mt-2";
+                    nurseExplain.innerHTML = `
+                        <div class="bg-teal-600 text-white text-xs font-bold rounded-lg px-2 py-1 select-none">אח/ות</div>
+                        <div class="bg-teal-50 text-slate-800 text-sm rounded-2xl rounded-tr-none px-4 py-2.5 shadow-sm max-w-[85%]">
+                            המסכה מונעת פיזור של חיידקי פלורה מדרכי הנשימה והפה לאתר החבישה הסטרילי בזמן שהצנתר חשוף, ובכך מגנה עלייך מזיהום בדם.
+                        </div>
+                    `;
+                    stream.appendChild(nurseExplain);
+                    stream.scrollTop = stream.scrollHeight;
+                    updateStats(10, 15, 10);
+                    playSound('correct');
+                }, 800);
+
+                // Make the dressing element interactable
+                document.getElementById('dressing-element').style.animation = "pulse-animation 1s infinite";
+                document.getElementById('dressing-element').onclick = removeOldDressing;
+                currentPracticalStep = 4;
+                return;
+            }
+
+            // STEP 5: Open Sterile Field (after old dressing is removed)
+            if (tool === 'sterile-field') {
+                if (!isDressingRemoved) {
+                    logAction("⚠️ שגיאה: יש להסיר את החבישה הישנה תחילה!", 'warn');
+                    updateStats(0, 0, -15);
+                    playSound('wrong');
+                    return;
+                }
+                isSterilePackOpened = true;
+                logAction("✓ נפתח שדה סטרילי והוכנו עליו חבישה ומחבר ונטיל סטרילי חדשים.", 'success');
+                feedback.innerText = "השדה הסטרילי מוכן. כעת עליך לעטות כפפות סטריליות.";
+                updateStats(5, 0, 10);
+                currentPracticalStep = 6;
+                return;
+            }
+
+            // STEP 6: Sterile Gloves
+            if (tool === 'sterile-gloves') {
+                if (!isSterilePackOpened) {
+                    logAction("⚠️ שגיאה: עליך לפתוח את השדה הסטרילי ולהכין את הציוד לפני עטיית כפפות סטריליות!", 'warn');
+                    updateStats(0, 0, -20);
+                    playSound('wrong');
+                    return;
+                }
+                isSterileGlovesWorn = true;
+                logAction("✓ כפפות סטריליות נעטו בהצלחה ללא הפרת סטריליות.", 'success');
+                feedback.innerText = "כעת בצע חיטוי אתר העור סביב הפיק-ליין באמצעות חומרי החיטוי.";
+                
+                // Explain to Dina why sterile gloves are required
+                setTimeout(() => {
+                    const patDiv = document.createElement('div');
+                    patDiv.className = "flex items-start gap-3 text-right";
+                    patDiv.innerHTML = `
+                        <div class="bg-slate-700 text-white text-xs font-bold rounded-lg px-2 py-1 select-none">דינה</div>
+                        <div class="bg-slate-100 text-slate-800 text-sm rounded-2xl rounded-tl-none px-4 py-2.5 shadow-sm max-w-[85%]">
+                            'למה עכשיו החלפת לכפפות אחרות, סטריליות?'
+                        </div>
+                    `;
+                    stream.appendChild(patDiv);
+                    
+                    const nurseExplain = document.createElement('div');
+                    nurseExplain.className = "flex items-start gap-3 flex-row-reverse text-left mt-2";
+                    nurseExplain.innerHTML = `
+                        <div class="bg-teal-600 text-white text-xs font-bold rounded-lg px-2 py-1 select-none">אח/ות</div>
+                        <div class="bg-teal-50 text-slate-800 text-sm rounded-2xl rounded-tr-none px-4 py-2.5 shadow-sm max-w-[85%]">
+                            דינה, הפיק ליין מוליך ישירות לוריד המרכזי שקרוב ללב. טיפול בצנתר דורש סביבה סטרילית מוחלטת וכפפות מעוקרות למניעת חדירת מזהמים לתוך זרם הדם.
+                        </div>
+                    `;
+                    stream.appendChild(nurseExplain);
+                    stream.scrollTop = stream.scrollHeight;
+                    updateStats(10, 15, 10);
+                    playSound('correct');
+                }, 800);
+                
+                currentPracticalStep = 7;
+                return;
+            }
+
+            // STEP 7: Wipes (Clean PICC Site x3)
+            if (tool === 'wipes') {
+                if (!isSterileGlovesWorn) {
+                    logAction("⚠️ שגיאה: אסור לחטא את העור ללא כפפות סטריליות!", 'warn');
+                    updateStats(0, 0, -25);
+                    playSound('wrong');
+                    return;
+                }
+                
+                if (isWipedDressingSite < 3) {
+                    isWipedDressingSite++;
+                    logAction(`✓ בוצע חיטוי עור סביב הצנתר מהפנים לחוץ (פעם ${isWipedDressingSite}/3).`, 'success');
+                    if (isWipedDressingSite === 3) {
+                        feedback.innerText = "בוצעו 3 חיטויים בהצלחה. כעת יש להמתין 30 שניות לייבוש מלא של חומר החיטוי באוויר.";
+                        
+                        // Add interactive button for waiting to dry
+                        const consoleArea = document.getElementById('action-console');
+                        consoleArea.innerHTML = `
+                            <button onclick="waitToDry()" class="w-full text-center bg-teal-600 hover:bg-teal-700 text-white font-bold p-3 rounded-xl shadow transition-all pulse-soft">
+                                המתן 30 שניות לייבוש מלא <i class="fas fa-wind ml-1"></i>
+                            </button>
+                        `;
+                    }
+                } else if (isDressingApplied && isWipedLumenTip < 3) {
+                    isWipedLumenTip++;
+                    logAction(`✓ בוצע חיטוי קצה הלומן/צינורית הפיק ליין (פעם ${isWipedLumenTip}/3).`, 'success');
+                    if (isWipedLumenTip === 3) {
+                        feedback.innerText = "קצה הלומן מחוטא לחלוטין. כעת חבר את מחבר הונטיל החדש והסטרילי.";
+                    }
+                }
+                return;
+            }
+
+            // STEP 9: Valve Replacement
+            if (tool === 'valve') {
+                if (!isDressingApplied) {
+                    logAction("⚠️ שגיאה: יש להשלים את הנחת החבישה השקופה החדשה תחילה!", 'warn');
+                    updateStats(0, 0, -15);
+                    playSound('wrong');
+                    return;
+                }
+                if (!isClampClosed) {
+                    logAction("⚠️ שגיאה חמורה: הסרת את הונטיל הישן ללא סגירת הקלאמפ! סכנת כניסת אוויר ודימום!", 'warn');
+                    updateStats(0, -10, -35);
+                    playSound('wrong');
+                    return;
+                }
+                if (isWipedLumenTip < 3) {
+                    logAction("⚠️ שגיאה: עליך לחטא את קצה הלומן 3 פעמים לפני חיבור הונטיל החדש!", 'warn');
+                    updateStats(0, 0, -20);
+                    playSound('wrong');
+                    return;
+                }
+                
+                isValveReplaced = true;
+                logAction("✓ מחבר הונטיל הסטרילי החדש הוברג פנימה וקובע היטב.", 'success');
+                feedback.innerText = "מצוין. כעת רשום את תאריך ושעת ההחלפה על גבי מדבקת החבישה (באמצעות כלי העט).";
+                
+                // Visual feedback of clean component in SVG
+                document.getElementById('valve-element').setAttribute('fill', '#10b981'); // Change valve color to emerald/clean
+                currentPracticalStep = 10;
+                return;
+            }
+
+            // STEP 10: Writing Date on Dressing
+            if (tool === 'pen') {
+                if (!isValveReplaced) {
+                    logAction("⚠️ שגיאה: עליך להשלים את החלפת הונטיל לפני תיעוד וכתיבת תאריך!", 'warn');
+                    updateStats(0, 0, -10);
+                    playSound('wrong');
+                    return;
+                }
+                logAction("✓ נרשמו תאריך ושעת ההחלפה על גבי מדבקת החבישה השקופה.", 'success');
+                feedback.innerText = "שלב הטיפול המעשי הושלם בהצלחה! כעת נעבור להדרכת המטופלת דינה לקראת שחרורה.";
+                updateStats(20, 10, 15);
+                playSound('victory');
+                
+                setTimeout(() => {
+                    transitionToStage3();
+                }, 1500);
+                return;
+            }
+
+            // Generic fallback if user clicked out of order
+            logAction("⚠️ שגיאה: פעולה לא תקינה בסדר העבודה הנוכחי!", 'warn');
+            playSound('wrong');
+        }
+
+        // Action when user clicks the old dressing on the SVG
+        function removeOldDressing() {
+            if (!isMaskApplied) {
+                const stream = document.getElementById('dialogue-stream');
+                const div = document.createElement('div');
+                div.className = "p-2.5 rounded-xl text-xs font-bold text-center border bg-rose-50 text-rose-900 border-rose-100";
+                div.innerHTML = "⚠️ שגיאה חמורה: אסור להסיר את החבישה הישנה ללא עטיית מסכות מגן לך ולדינה!";
+                stream.appendChild(div);
+                stream.scrollTop = stream.scrollHeight;
+                updateStats(0, 0, -20);
+                playSound('wrong');
+                return;
+            }
+
+            playSound('correct');
+            isDressingRemoved = true;
+            document.getElementById('dressing-element').style.animation = "none";
+            document.getElementById('dressing-element').setAttribute('fill', 'none'); // Remove visually
+            document.getElementById('dressing-element').setAttribute('stroke', '#ff7f7f'); // Loose/open skin area
+            document.getElementById('securing-tape-1').classList.add('hidden');
+            document.getElementById('securing-tape-2').classList.add('hidden');
+
+            const stream = document.getElementById('dialogue-stream');
+            const div = document.createElement('div');
+            div.className = "p-2.5 rounded-xl text-xs font-bold text-center border bg-emerald-50 text-emerald-900 border-emerald-100";
+            div.innerHTML = "✓ החבישה הישנה הוסרה בזהירות ובכיוון החדרת הצנתר למניעת שליפה.";
+            stream.appendChild(div);
+            stream.scrollTop = stream.scrollHeight;
+
+            document.getElementById('vis-feedback').innerText = "חבישה ישנה הוסרה. כעת עליך להוריד כפפות, לחטא ידיים שוב, ולפתוח את השדה הסטרילי.";
+            
+            // Allow user to reset glove states
+            isRegularGlovesWorn = false;
+            
+            // Change interactive console instructions
+            document.getElementById('action-console').innerHTML = `
+                <div class="bg-amber-50 text-slate-800 p-3 rounded-xl text-xs font-bold text-center mb-2">
+                    הסרת החבישה הסתיימה. כעת בצע חיטוי ידיים היגייני נוסף ופתח שדה סטרילי.
+                </div>
+            `;
+            currentPracticalStep = 5;
+        }
+
+        // Wipes delay simulator
+        function waitToDry() {
+            playSound('correct');
+            const stream = document.getElementById('dialogue-stream');
+            const div = document.createElement('div');
+            div.className = "p-2.5 rounded-xl text-xs font-bold text-center border bg-emerald-50 text-emerald-900 border-emerald-100";
+            div.innerHTML = "✓ המתנת 30 שניות מלאות. האזור התייבש לחלוטין באוויר (ייבוש מונע גירוי עורי וכוויות כימיות).";
+            stream.appendChild(div);
+            stream.scrollTop = stream.scrollHeight;
+
+            document.getElementById('vis-feedback').innerText = "העור יבש. כעת לחץ על החבישה בזרוע כדי להניח את החבישה השקופה הסטרילית החדשה.";
+            
+            // Pulse the dressing area again for new placement
+            document.getElementById('dressing-element').style.animation = "pulse-animation 1s infinite";
+            document.getElementById('dressing-element').onclick = applyNewDressing;
+        }
+
+        function applyNewDressing() {
+            playSound('correct');
+            isDressingApplied = true;
+            document.getElementById('dressing-element').style.animation = "none";
+            document.getElementById('dressing-element').setAttribute('fill', 'rgba(16, 185, 129, 0.2)'); // Safe green transparency
+            document.getElementById('dressing-element').setAttribute('stroke', '#10b981'); // Emerald green border
+            document.getElementById('picc-site-redness').classList.add('hidden'); // Clear redness
+
+            const stream = document.getElementById('dialogue-stream');
+            const div = document.createElement('div');
+            div.className = "p-2.5 rounded-xl text-xs font-bold text-center border bg-emerald-50 text-emerald-900 border-emerald-100";
+            div.innerHTML = "✓ החבישה השקופה הסטרילית החדשה הונחה בצורה אטומה והדוקה.";
+            stream.appendChild(div);
+            stream.scrollTop = stream.scrollHeight;
+
+            document.getElementById('vis-feedback').innerText = "החבישה החדשה מונחת. כעת סגור את תפס הבטיחות (קלאמפ) של הפיק-ליין בזרוע הציור.";
+            
+            // Pulse clamp for safety closure
+            document.getElementById('clamp-element').style.animation = "pulse-animation 1s infinite";
+            document.getElementById('clamp-element').onclick = toggleClamp;
+
+            // Update dialogue
+            setTimeout(() => {
+                const patDiv = document.createElement('div');
+                patDiv.className = "flex items-start gap-3 text-right";
+                patDiv.innerHTML = `
+                    <div class="bg-slate-700 text-white text-xs font-bold rounded-lg px-2 py-1 select-none">דינה</div>
+                    <div class="bg-slate-100 text-slate-800 text-sm rounded-2xl rounded-tl-none px-4 py-2.5 shadow-sm max-w-[85%]">
+                        'כל כמה זמן אצטרך להחליף את החבישה השקופה הזו בבית?'
+                    </div>
+                `;
+                stream.appendChild(patDiv);
+                
+                const nurseExplain = document.createElement('div');
+                nurseExplain.className = "flex items-start gap-3 flex-row-reverse text-left mt-2";
+                nurseExplain.innerHTML = `
+                    <div class="bg-teal-600 text-white text-xs font-bold rounded-lg px-2 py-1 select-none">אח/ות</div>
+                    <div class="bg-teal-50 text-slate-800 text-sm rounded-2xl rounded-tr-none px-4 py-2.5 shadow-sm max-w-[85%]">
+                        חבישה שקופה מהסוג הזה נדרשת להחלפה פעם ביומיים (או לפי הנחיות המוסד הרפואי ושלמותה), וכל פעם שהיא נרטבת או מתרוממת.
+                    </div>
+                `;
+                stream.appendChild(nurseExplain);
+                stream.scrollTop = stream.scrollHeight;
+                updateStats(10, 15, 10);
+                playSound('correct');
+            }, 800);
+        }
+
+        function toggleClamp() {
+            playSound('correct');
+            isClampClosed = true;
+            document.getElementById('clamp-element').style.animation = "none";
+            document.getElementById('clamp-element').setAttribute('fill', '#ef4444'); // Red for closed/safe
+            
+            const stream = document.getElementById('dialogue-stream');
+            const div = document.createElement('div');
+            div.className = "p-2.5 rounded-xl text-xs font-bold text-center border bg-emerald-50 text-emerald-900 border-emerald-100";
+            div.innerHTML = "✓ תפס הבטיחות (Clamp) של הצינורית נסגר בהצלחה. המערכת מוגנת מפני כניסת אוויר או זרימת דם חזרה.";
+            stream.appendChild(div);
+            stream.scrollTop = stream.scrollHeight;
+
+            document.getElementById('vis-feedback').innerText = "הקלאמפ סגור. כעת בחר בעגלת הציוד את הונטיל, חטא את קצה הלומן 3 פעמים וחבר את הונטיל החדש.";
+            
+            // Allow clicking valve to represent removal of old one
+            document.getElementById('valve-element').onclick = removeOldValve;
+            document.getElementById('valve-element').style.animation = "pulse-animation 1s infinite";
+        }
+
+        function removeOldValve() {
+            if (!isClampClosed) {
+                const stream = document.getElementById('dialogue-stream');
+                const div = document.createElement('div');
+                div.className = "p-2.5 rounded-xl text-xs font-bold text-center border bg-rose-50 text-rose-900 border-rose-100";
+                div.innerHTML = "⚠️ שגיאה חמורה: אסור להסיר את הונטיל ללא סגירת הקלאמפ! סכנת אמבוליזציה ודימום!";
+                stream.appendChild(div);
+                stream.scrollTop = stream.scrollHeight;
+                updateStats(0, 0, -35);
+                playSound('wrong');
+                return;
+            }
+
+            playSound('correct');
+            document.getElementById('valve-element').style.animation = "none";
+            document.getElementById('valve-element').setAttribute('fill', 'none'); // Old valve removed
+
+            const stream = document.getElementById('dialogue-stream');
+            const div = document.createElement('div');
+            div.className = "p-2.5 rounded-xl text-xs font-bold text-center border bg-emerald-50 text-emerald-900 border-emerald-100";
+            div.innerHTML = "✓ מחבר הונטיל הישן הוסר בהצלחה מהצינורית.";
+            stream.appendChild(div);
+            stream.scrollTop = stream.scrollHeight;
+
+            document.getElementById('vis-feedback').innerText = "הונטיל הישן הוסר. כעת חטא את קצה הצינורית 3 פעמים עם פד החיטוי (Wipes) ולאחר מכן לחץ על 'החלפת ונטיל סטרילי' בעגלה.";
+            
+            // Prepare for new valve connection
+            currentPracticalStep = 9;
+        }
+
+        let currentCounselingIndex = 0;
+        const counselingNodes = [
+            {
+                prompt: "דינה שואלת: 'איך אני אמורה להתקלח בבית עם הצנתר הזה? האם מותר להרטיב אותו?'",
+                options: [
+                    {
+                        text: "אסור להתקלח בכלל כל עוד הפיק ליין מחובר, עליך להשתמש רק במגבונים.",
+                        next: 1, scoreDelta: 5, trustDelta: -15, safetyDelta: 0,
+                        feedback: "הנחיה קיצונית ופוגעת באיכות החיים ללא צורך."
+                    },
+                    {
+                        text: "מותר להתקלח רגיל לגמרי, המים לא יכולים לחדור מבעד לחבישה השקופה.",
+                        next: 1, scoreDelta: 5, trustDelta: 5, safetyDelta: -20,
+                        feedback: "הנחיה מסוכנת. מים יכולים לחדור אם החבישה לא אטומה לחלוטין וזה מגביר משמעותית סיכון לזיהומים בדם."
+                    },
+                    {
+                        text: "במקלחת חשוב מאוד לכסות את אזור הפיק-ליין בניילון אטום היטב או שרוול מגן מיוחד, ולמנוע מגע ישיר עם מים. יש להקפיד על חבישה יבשה לחלוטין. אם במקרה החבישה נרטבת, יש להגיע מייד להחלפת חבישה במרפאה.",
+                        next: 1, scoreDelta: 20, trustDelta: 20, safetyDelta: 15,
+                        feedback: "הנחיה מעולה ומדויקת מבוססת הנחיות משרד הבריאות!"
+                    }
+                ]
+            },
+            {
+                prompt: "דינה ממשיכה: 'האם מותר לי לקפל את היד, לישון על הצד הזה או להתאמן בבית? כפי שסיפרתי לך, הייתי מאוד פעילה ספורטיבית'.",
+                options: [
+                    {
+                        text: "אסור לקפל את היד או לזוז איתה בכלל מחשש שהצינורית תזוז.",
+                        next: 2, scoreDelta: 5, trustDelta: -15, safetyDelta: 0,
+                        feedback: "הנחיה שגויה ומלחיצה. מותר לקפל את המפרק באופן טבעי."
+                    },
+                    {
+                        text: "אין מניעה מקיפול טבעי של היד. יחד עם זאת, מומלץ להימנע משינה ישירות על הצד של הצנתר. לגבי ספורט, ניתן לבצע פעילות גופנית מתונה, אך יש להימנע מפעילות מאומצת מאוד או הרמת משקלים כבדים עם היד הזו.",
+                        next: 2, scoreDelta: 20, trustDelta: 20, safetyDelta: 10,
+                        feedback: "תשובה מצוינת! איזון נכון בין בטיחות הצנתר לבין שימור אורח החיים הפעיל ואיכות חייה של דינה."
+                    }
+                ]
+            },
+            {
+                prompt: "דינה שואלת לסיום: 'איך אדע שמשהו לא בסדר עם הצינורית הזו, או שיש בה בעיה רפואית קשה?'",
+                options: [
+                    {
+                        text: "רק אם הצינורית נפלטת לגמרי החוצה יש בעיה.",
+                        next: 3, scoreDelta: 5, trustDelta: -10, safetyDelta: -10,
+                        feedback: "ביטול סימני זיהום מקומיים וסיסטמיים שהם קריטיים לדיווח."
+                    },
+                    {
+                        text: "בכל מקרה של הופעת אדמומיות (אודם), נפיחות מקומית, הפרשה מוגלתית, כאב או תחושת לחץ חזקה בזרוע, או במידה ומופיע חום סיסטמי מעל 38°C - עליך לפנות מיד לבדיקה רפואית דחופה בקופ\"ח או במיון.",
+                        next: 3, scoreDelta: 20, trustDelta: 20, safetyDelta: 20,
+                        feedback: "מצוין! סקירה מדויקת של 4 סימני האזהרה הקריטיים בצנתר מרכזי (אודם, נפיחות, כאב, חום סיסטמי)."
+                    }
+                ]
+            }
+        ];
+
+        function transitionToStage3() {
+            currentStage = 3;
+            // Hide tray board
+            document.getElementById('tray-board').classList.add('hidden');
+
+            // Adjust step badges UI
+            document.getElementById('step-badge-2').className = "px-3 py-1 rounded-full text-xs font-bold bg-slate-200 text-slate-500";
+            document.getElementById('step-badge-3').className = "px-3 py-1 rounded-full text-xs font-bold bg-teal-600 text-white";
+
+            document.getElementById('action-title').innerText = "הדרכת המטופלת לשחרור";
+            document.getElementById('vis-feedback').innerText = "הדרכת דינה. ענה על שאלותיה באמפתיה ובדיוק קליני.";
+
+            loadStage3Counseling(0);
+        }
+
+        function loadStage3Counseling(index) {
+            currentCounselingIndex = index;
+            if (index >= counselingNodes.length) {
+                // Done stage 3, move to Stage 4: Quiz
+                goToQuiz();
+                return;
+            }
+
+            const current = counselingNodes[index];
+            const consoleArea = document.getElementById('action-console');
+            consoleArea.innerHTML = '';
+
+            current.options.forEach((opt) => {
+                const btn = document.createElement('button');
+                btn.className = "w-full text-right bg-white hover:bg-teal-50 hover:text-teal-900 border border-slate-200 hover:border-teal-300 p-3.5 rounded-xl text-xs font-semibold transition-all shadow-sm flex items-center gap-3";
+                btn.innerHTML = `<i class="fas fa-chalkboard-teacher text-teal-600 shrink-0"></i> <span class="flex-grow">${opt.text}</span>`;
+                btn.onclick = () => selectCounselingOption(opt);
+                consoleArea.appendChild(btn);
+            });
+        }
+
+        function selectCounselingOption(option) {
+            playSound('click');
+            const stream = document.getElementById('dialogue-stream');
+            
+            const nurseDiv = document.createElement('div');
+            nurseDiv.className = "flex items-start gap-3 flex-row-reverse text-left";
+            nurseDiv.innerHTML = `
+                <div class="bg-teal-600 text-white text-xs font-bold rounded-lg px-2 py-1 select-none">אח/ות</div>
+                <div class="bg-teal-50 text-slate-800 text-sm rounded-2xl rounded-tr-none px-4 py-2.5 shadow-sm max-w-[85%]">${option.text}</div>
+            `;
+            stream.appendChild(nurseDiv);
+
+            document.getElementById('vis-feedback').innerText = option.feedback;
+            updateStats(option.scoreDelta, option.trustDelta, option.safetyDelta);
+
+            if (option.scoreDelta > 10) {
+                playSound('correct');
+            } else {
+                playSound('wrong');
+            }
+
+            stream.scrollTop = stream.scrollHeight;
+
+            setTimeout(() => {
+                let replyText = "";
+                if (currentCounselingIndex === 0) {
+                    replyText = "הבנתי, אקפיד מאוד לכסות היטב בניילון אטום ולשמור על החבישה יבשה!";
+                } else if (currentCounselingIndex === 1) {
+                    replyText = "זה מעודד מאוד! אשן על הצד השני ואמנע מהרמת משקולות עם היד הזו.";
+                } else if (currentCounselingIndex === 2) {
+                    replyText = "תודה רבה לך על ההדרכה המקצועית והסבלנית. כעת אני מרגישה הרבה יותר בטוחה ומוכנה!";
+                }
+
+                const patDiv = document.createElement('div');
+                patDiv.className = "flex items-start gap-3 text-right";
+                patDiv.innerHTML = `
+                    <div class="bg-slate-700 text-white text-xs font-bold rounded-lg px-2 py-1 select-none">דינה</div>
+                    <div class="bg-slate-100 text-slate-800 text-sm rounded-2xl rounded-tl-none px-4 py-2.5 shadow-sm max-w-[85%]">${replyText}</div>
+                `;
+                stream.appendChild(patDiv);
+                stream.scrollTop = stream.scrollHeight;
+
+                setTimeout(() => {
+                    loadStage3Counseling(currentCounselingIndex + 1);
+                }, 1000);
+
+            }, 1000);
+        }
+
+        let currentQuizIndex = 0;
+        const quizQuestions = [
+            {
+                text: "שאלה 1: ציין/י לפחות 3 סימני אזהרה קליניים מקומיים או סיסטמיים בצנתר פיק ליין (PICC) המחייבים הפסקת עירוי מיידית ופנייה דחופה להערכה רפואית.",
+                choices: [
+                    { text: "חום גוף סיסטמי מעל 38°C, נפיחות משמעותית או כאב בזרוע, הפרשה מוגלתית או אודם חריף בנקודת החדרת הצנתר, או דליפת נוזלים סביב אתר ההחדרה.", isCorrect: true },
+                    { text: "חוסר נוחות קלה, גירוד קל בבטן, תחושת עייפות קלה בסיום העירוי.", isCorrect: false },
+                    { text: "תנודתיות קלה בלחץ הדם, יובש קל בפה, צורך מוגבר להטיל שתן.", isCorrect: false }
+                ],
+                explanation: "חום סיסטמי מעיד על חשד לזיהום בזרם הדם (CRBSI). נפיחות או כאב בזרוע מעלים חשד לפקקת ורידים עמוקה (DVT) הקשורה בצנתר. הפרשה או אודם מעידים על זיהום מקומי."
+            },
+            {
+                text: "שאלה 2: ציין/י 2 סוגים נוספים של צנתרים ורידיים מרכזיים (CVC) ארוכי טווח הנפוצים בשימוש קליני בגריאטריה, והסבר/י בקצרה את ההבדל המרכזי ביניהם לבין פיק ליין (PICC).",
+                choices: [
+                    { text: "ונפלון (Venflon) ומחט פרפר - ההבדל הוא שהם קצרים בהרבה ולא מגיעים לוריד המרכזי.", isCorrect: false },
+                    { text: "Port-A-Cath (מושתל תת-עורי לחלוטין) וצנתר Hickman (תת-עורי שעובר במנהרה). ההבדל מפיק ליין הוא שהפיק ליין מוחדר דרך וריד פריפרי בזרוע (כמו הבסילי), בעוד שהאחרים מוחדרים ישירות דרך ורידי בית החזה/הצוואר בניתוח פולשני.", isCorrect: true },
+                    { text: "קטטר פולי (Foley) וזונדה (NG Tube) - ההבדל הוא שהם מיועדים למערכת השתן והעיכול ולא לכלי דם.", isCorrect: false }
+                ],
+                explanation: "פורט-א-קאת והיקמן הם צנתרי CVC ארוכי טווח לבית החזה/צוואר. פיק-ליין (PICC) מוחדר פריפרית דרך הזרוע אך קצהו מגיע לעלייה הימנית של הלב, מה שהופך אותו לפחות פולשני להחדרה."
+            },
+            {
+                text: "שאלה 3: באילו מצבים קליניים נדרש להחליף את מחבר הונטיל (Needle-free connector) בצנתר מרכזי באופן מיידי, מעבר להחלפה השגרתית התקופתית?",
+                choices: [
+                    { text: "בכל פעם שהחולה מתקלח, או פעם ביומיים יחד עם החבישה השקופה.", isCorrect: false },
+                    { text: "כאשר נצפים שאריות דם או משקעי תרופות במחבר שלא ניתן לשטוף אותם, לפני ביצוע לקיחת דם לתרבית דם מהצנתר, או כאשר יש חשד לפגיעה בשלמות המכנית/דליפה/סדק.", isCorrect: true },
+                    { text: "רק כאשר המטופל משתחרר מהמחלקה לביתו, או פעם בחודש בלבד.", isCorrect: false }
+                ],
+                explanation: "החלפת ונטיל דחופה מונעת קולוניזציה של חיידקים (במיוחד עם משקעי דם/תרופות או לפני תרביות דם מהצנתר) ושומרת על מערכת סגורה ובטוחה."
+            },
+            {
+                text: "שאלה 4: הסבר/י לפחות 2 סיבות קליניות ומחקריות מדוע מועדף מתן טיפול אנטיביוטי ממושך (כמו Vancocin) דרך צנתר פיק ליין (PICC) מאשר דרך וריד פריפרי רגיל במטופלים גריאטריים.",
+                choices: [
+                    { text: "כי ונקומיצין היא תרופה קלה שנספגת טוב יותר בזרוע ימין.", isCorrect: false },
+                    { text: "מניעת נזק לכלי דם (Phlebitis) עקב אוסמולריות וחומציות גבוהה של התרופה המדוללת מיידית בוריד מרכזי רחב, ושימור כלי דם ונוחות המטופל הגריאטרי הסובל מורידים שבריריים וקשים לגישה.", isCorrect: true },
+                    { text: "על מנת לאפשר מתן תרופות בכמויות גדולות של ליטרים בבת אחת.", isCorrect: false }
+                ],
+                explanation: "ונקומיצין היא תרופה מגרה מאוד (Vesicant). הזרמתה לוריד מרכזי רחב מונעת פלביטיס ונזק רקמתי קשה. כמו כן, היא חוסכת דקירות חוזרות במטופלים גריאטריים עם כלי דם שבריריים."
+            },
+            {
+                text: "שאלה 5: מהי הטכניקה הנכונה והמומלצת בספרות לשטיפת צנתר הפיק ליין (Flushing) לצורך מניעת חסימות והיווצרות קרישי דם בקצה הלומן, וכיצד מיושם לחץ חיובי?",
+                choices: [
+                    { text: "הזרקה מהירה ורציפה של כל ה-10 סמ\"ק סיליין בבת אחת ללא עצירות.", isCorrect: false },
+                    { text: "שימוש בטכניקת שטיפה של דחיפה-הפסקה (Push-Pause / Pulsatile technique) ליצירת זרם טורבולנטי שמנקה שאריות, וסגירת תפס הבטיחות (Clamp) תוך כדי הזרקת חצי המיליליטר האחרון לייצור לחץ חיובי המונע reflux של דם.", isCorrect: true },
+                    { text: "הזרקה איטית ביותר לאורך 5 דקות של נוזל השטיפה ללא סגירת ה-Clamp בסיום.", isCorrect: false }
+                ],
+                explanation: "טכניקת פולסציה (מערבולתית) מנקה היטב את דפנות הצנתר. שמירה על לחץ חיובי בסיום השטיפה מונעת מדם לחזור לקצה הלומן ולהיקרש שם."
+            }
+        ];
+
+        function goToQuiz() {
+            playSound('victory');
+            currentStage = 4;
+            clearInterval(gameTimerInterval); // stop timer on quiz section
+
+            document.getElementById('simulation-board').classList.add('hidden');
+            document.getElementById('quiz-board').classList.remove('hidden');
+
+            loadQuizQuestion(0);
+        }
+
+        function loadQuizQuestion(index) {
+            currentQuizIndex = index;
+            if (index >= quizQuestions.length) {
+                showGameOver();
+                return;
+            }
+
+            const current = quizQuestions[index];
+            const container = document.getElementById('quiz-question-container');
+            container.innerHTML = `
+                <div class="bg-teal-50 border border-teal-100 p-5 rounded-2xl">
+                    <span class="text-xs font-bold text-teal-600 block mb-1">שאלה ${index + 1} מתוך ${quizQuestions.length}</span>
+                    <h3 class="font-bold text-slate-800 text-base leading-relaxed">${current.text}</h3>
+                </div>
+                <div class="space-y-3" id="choices-area"></div>
+                <div id="explanation-box" class="bg-slate-50 border border-slate-200 p-4 rounded-xl text-xs text-slate-600 hidden"></div>
+            `;
+
+            const choicesArea = document.getElementById('choices-area');
+            current.choices.forEach((choice, idx) => {
+                const btn = document.createElement('button');
+                btn.className = "w-full text-right bg-white hover:bg-slate-50 border border-slate-200 p-4 rounded-xl text-sm font-semibold transition-all shadow-sm flex items-start gap-3";
+                btn.innerHTML = `<span class="bg-slate-100 text-slate-600 w-6 h-6 rounded-full flex items-center justify-center font-bold text-xs shrink-0 mt-0.5">${String.fromCharCode(65 + idx)}</span> <span class="flex-grow">${choice.text}</span>`;
+                btn.onclick = () => selectQuizChoice(choice, current.explanation, btn);
+                choicesArea.appendChild(btn);
+            });
+        }
+
+        function selectQuizChoice(choice, explanation, btnElement) {
+            const container = document.getElementById('choices-area');
+            // Disable all options
+            const buttons = container.getElementsByTagName('button');
+            for (let btn of buttons) {
+                btn.disabled = true;
+            }
+
+            const expBox = document.getElementById('explanation-box');
+            expBox.innerHTML = `
+                <span class="block font-bold text-slate-700 mb-1">הסבר קליני מבוסס ראיות:</span>
+                <p class="leading-relaxed">${explanation}</p>
+                <button onclick="loadQuizQuestion(${currentQuizIndex + 1})" class="mt-4 bg-teal-600 hover:bg-teal-700 text-white font-bold px-5 py-2 rounded-lg text-xs shadow-md transition-all">
+                    המשך לשאלה הבאה <i class="fas fa-chevron-left mr-1"></i>
+                </button>
+            `;
+            expBox.classList.remove('hidden');
+
+            if (choice.isCorrect) {
+                playSound('correct');
+                btnElement.className = "w-full text-right bg-emerald-50 border-2 border-emerald-500 text-emerald-900 p-4 rounded-xl text-sm font-semibold transition-all shadow-sm flex items-start gap-3";
+                updateStats(15, 0, 0);
+            } else {
+                playSound('wrong');
+                btnElement.className = "w-full text-right bg-rose-50 border-2 border-rose-500 text-rose-900 p-4 rounded-xl text-sm font-semibold transition-all shadow-sm flex items-start gap-3";
+                // find and highlight correct option
+                const correctIdx = quizQuestions[currentQuizIndex].choices.findIndex(c => c.isCorrect);
+                if (correctIdx !== -1) {
+                    buttons[correctIdx].className = "w-full text-right bg-emerald-50 border border-emerald-300 text-emerald-900 p-4 rounded-xl text-sm font-semibold transition-all shadow-sm flex items-start gap-3";
+                }
+            }
+        }
+
+        function showGameOver() {
+            playSound('victory');
+            document.getElementById('quiz-board').classList.add('hidden');
+            document.getElementById('gameover-screen').classList.remove('hidden');
+
+            document.getElementById('final-score').innerText = score;
+            document.getElementById('final-safety').innerText = `${safety}%`;
+            document.getElementById('final-trust').innerText = `${trust}%`;
+
+            // Evaluate student performance based on metrics
+            let feedback = "";
+            if (safety >= 90 && trust >= 80) {
+                feedback = "כל הכבוד! הפגנת ביצוע קליני מושלם וסטריליות עילאית. הדיאלוג שלך מול דינה היה מלא אמפתיה, תומך ומכיל, וההסברים שלך תואמים במדויק את חוזרי משרד הבריאות והספרות הגריאטרית. את/ה מוכן/ה לחלוטין לבחינת האוסקי האמיתית!";
+            } else if (safety < 75) {
+                feedback = "סיימת את התחנה בהצלחה, אך ציון הבטיחות והסטריליות שלך נמוך מהנדרש. זכור כי בפיק-ליין מדובר בצנתר ורידי מרכזי המוליך ישירות ללב - כל חריגה מחוקי הסטריליות (אי עטיית מסכות, אי סגירת קלאמפ או אי-חיטוי מלא) מסכנת את חיי המטופל בזיהום קשה בדם (CRBSI). מומלץ לחזור על הסימולציה שוב.";
+            } else {
+                feedback = "השליטה שלך במיומנות המעשית מצוינת ובטוחה. יחד עם זאת, מומלץ להשקיע יותר במרכיב הדיאלוג והפחתת החרדה של המטופל המבוגר. יצירת קשר טיפולי ומתן הסברים בגובה העיניים הם חלק בלתי נפרד מתפקיד האח/ות המומחה בגריאטריה.";
+            }
+
+            document.getElementById('eval-feedback').innerText = feedback;
+        }
+    </script>
+
+</body>
+</html>
